@@ -17,6 +17,9 @@ matplotlib==3.9.0
 
 # ── MLflow ──────────────────────────────────────────────────────────────────
 mlflow==2.13.2
+# mlflow 2.13 imports pkg_resources and needs SQLAlchemy 2.0's pool classes
+setuptools<70
+sqlalchemy>=2.0,<2.1
 
 # ── Prefect ─────────────────────────────────────────────────────────────────
 prefect==3.0.0

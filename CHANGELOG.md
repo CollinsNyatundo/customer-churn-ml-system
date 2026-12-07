@@ -7,6 +7,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added — Holdout evaluation on the BCG PowerCo data
+- `scripts/evaluate_bcg_holdout.py` (`make evaluate-holdout`): trains on the real BCG
+  client and price files only (no synthetic CRM/support/billing columns), picks the model
+  and decision threshold on validation, scores the test split once, and checks the
+  price-sensitivity hypothesis. Writes `reports/holdout_results.json` with commit, seed
+  and package versions.
+
+### Fixed — `scripts/run_pipeline_e2e.py`
+- Crashed on the Forage BCG export: preprocessing listed every configured column
+  (including `activity_new`, absent from that export) instead of the available ones.
+- Picked the "best" model by test AUC and used a fixed 0.5 threshold. The best model and
+  threshold are now chosen on validation average precision; test is reported only.
+- `mlflow.sklearn.log_model(name=..., skops_trusted_types=...)` failed on the pinned
+  MLflow 2.13; now uses `artifact_path=`, which works on 2.x and 3.x.
+- `requirements.txt`: pinned `setuptools<70` and `sqlalchemy>=2.0,<2.1`, which MLflow 2.13
+  needs to import.
+- Regenerated `reports/baseline_metrics.json` and comparison plots with the corrected script.
+
 ### Fixed — Code review round 3 (line-by-line source inspection)
 - **`api/explain.py` completely broken**: hard-coded pipeline step name
   `"preprocessor"` never matched the real `"pre"` used by every algorithm

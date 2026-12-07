@@ -135,9 +135,9 @@ MODELS = {
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def build_sklearn_pipeline(clf) -> Pipeline:
-    available_num = [c for c in NUMERIC_FEATURES]
-    available_cat = [c for c in CATEGORICAL_FEATURES]
+def build_sklearn_pipeline(clf, available_num: list[str], available_cat: list[str]) -> Pipeline:
+    """Preprocess only the feature columns present in this dataset (e.g. the Forage BCG
+    export has no `activity_new`), so a missing optional column cannot crash training."""
     num_pipe = Pipeline(
         [
             ("imp", SimpleImputer(strategy="median")),
@@ -333,7 +333,7 @@ def main() -> None:
 
     for model_name, clf in MODELS.items():
         print(f"\n      ── {model_name} ──")
-        sk_pipe = build_sklearn_pipeline(clf)
+        sk_pipe = build_sklearn_pipeline(clf, avail_num, avail_cat)
 
         with mlflow.start_run(run_name=model_name) as run:
             # Log params
@@ -383,9 +383,17 @@ def main() -> None:
             # Final fit on full training set
             sk_pipe.fit(X_train, y_train)
 
-            # Hold-out test metrics
+            # Validation: used for model selection and the decision threshold
+            val_prob = sk_pipe.predict_proba(X_val)[:, 1]
+            val_ap = average_precision_score(y_val, val_prob)
+            v_prec, v_rec, v_thr = precision_recall_curve(y_val, val_prob)
+            v_f1 = 2 * v_prec[:-1] * v_rec[:-1] / np.clip(v_prec[:-1] + v_rec[:-1], 1e-12, None)
+            threshold = float(v_thr[int(np.argmax(v_f1))])
+            print(f"         Val AP  : {val_ap:.4f}  (threshold {threshold:.3f})")
+
+            # Hold-out test metrics (reported only; never used for selection)
             y_prob = sk_pipe.predict_proba(X_test)[:, 1]
-            y_pred = (y_prob >= 0.5).astype(int)
+            y_pred = (y_prob >= threshold).astype(int)
             test_auc = roc_auc_score(y_test, y_prob)
             test_f1 = f1_score(y_test, y_pred)
             test_ap = average_precision_score(y_test, y_prob)
@@ -402,6 +410,8 @@ def main() -> None:
 
             mlflow.log_metrics(
                 {
+                    "val_avg_prec": round(val_ap, 4),
+                    "val_threshold": round(threshold, 4),
                     "test_auc": round(test_auc, 4),
                     "test_f1": round(test_f1, 4),
                     "test_avg_prec": round(test_ap, 4),
@@ -420,24 +430,9 @@ def main() -> None:
             plot_confusion(y_test, y_pred, model_name, cm_path)
             mlflow.log_artifact(str(cm_path), artifact_path="confusion_matrices")
 
-            # Log model
-            mlflow.sklearn.log_model(
-                sk_pipe,
-                name="model",
-                skops_trusted_types=[
-                    "numpy.dtype",
-                    "numpy.ndarray",
-                    "numpy.int64",
-                    "numpy.float64",
-                    "builtins.int",
-                    "builtins.float",
-                    "builtins.str",
-                    "builtins.list",
-                    "builtins.dict",
-                    "builtins.tuple",
-                    "builtins.bool",
-                ],
-            )
+            # Log model. `artifact_path` works with the pinned MLflow 2.13 and with 3.x;
+            # `name=` / `skops_trusted_types=` exist only in newer MLflow releases.
+            mlflow.sklearn.log_model(sk_pipe, artifact_path="model")
 
             results[model_name] = {
                 "pipeline": sk_pipe,
@@ -451,6 +446,8 @@ def main() -> None:
                 "lift10": lift10,
                 "lift20": lift20,
                 "cv_auc": cv_auc,
+                "val_ap": val_ap,
+                "threshold": threshold,
                 "run_id": run.info.run_id,
                 "report": report,
             }
@@ -467,8 +464,8 @@ def main() -> None:
     plot_pr(results, pr_path)
     plot_calibration(results, cal_path)
 
-    # SHAP on best model (GradientBoosting)
-    best_name = max(results, key=lambda n: results[n]["test_auc"])
+    # Best model is chosen on validation average precision, never on the test split
+    best_name = max(results, key=lambda n: results[n]["val_ap"])
     best_pipe = results[best_name]["pipeline"]
 
     # Only tree-based models support TreeExplainer
@@ -492,7 +489,7 @@ def main() -> None:
     probs = best_pipeline.predict_proba(sample_customers)[:, 1]
     tiers = ["high" if p >= 0.60 else "medium" if p >= 0.30 else "low" for p in probs]
 
-    print(f"\n      Model used: {best_name} (Test AUC={results[best_name]['test_auc']:.4f})")
+    print(f"\n      Model used: {best_name} (Val AP={results[best_name]['val_ap']:.4f})")
     print(f"\n      {'Customer':<12} {'Churn Prob':>11} {'Risk Tier':<10} {'Actual':<8}")
     print("      " + "─" * 45)
     for i, (prob, tier) in enumerate(zip(probs, tiers)):
@@ -571,6 +568,8 @@ def main() -> None:
                 "lift_10": round(res["lift10"], 3),
                 "lift_20": round(res["lift20"], 3),
                 "avg_prec": round(res["avg_precision"], 4),
+                "val_avg_prec": round(res["val_ap"], 4),
+                "threshold": round(res["threshold"], 4),
                 "precision": round(res["report"]["1"]["precision"], 4),
                 "recall": round(res["report"]["1"]["recall"], 4),
                 "run_id": res["run_id"],
@@ -578,6 +577,8 @@ def main() -> None:
             for name, res in results.items()
         },
         "best_model": best_name,
+        "selection": "best model and decision threshold chosen on validation; test scored once",
+        "note": "includes synthetic CRM/support/billing features; see reports/holdout_results.json for BCG-only results",
     }
     baseline_path = reports / "baseline_metrics.json"
     baseline_path.write_text(json.dumps(baseline, indent=2))
