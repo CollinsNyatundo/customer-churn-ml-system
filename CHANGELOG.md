@@ -13,6 +13,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   and decision threshold on validation, scores the test split once, and checks the
   price-sensitivity hypothesis. Writes `reports/holdout_results.json` with commit, seed
   and package versions.
+  Consumption and margin quantile thresholds are fitted on the training split only, and
+  rows with a missing churn label are dropped before cleaning (which would cast them to True).
+- `notebooks/01_bcg_eda_starter.ipynb`: the BCG Task 2 EDA starter, reading from `data/raw/`.
 
 ### Fixed — `scripts/run_pipeline_e2e.py`
 - Crashed on the Forage BCG export: preprocessing listed every configured column

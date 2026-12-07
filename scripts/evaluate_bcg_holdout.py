@@ -52,6 +52,7 @@ sys.path.insert(0, str(ROOT))
 from src.data.preprocessing import aggregate_price_data, clean_client_data  # noqa: E402
 from src.data.sources.bcg_source import BCGClientSource, BCGPriceSource  # noqa: E402
 from src.features.engineering import (  # noqa: E402
+    FeatureThresholds,
     add_consumption_features,
     add_margin_features,
     add_price_sensitivity,
@@ -65,8 +66,11 @@ PRICE_PREFIXES = ("price_", "dec_jan_diff_", "forecast_price")
 PRICE_EXTRA = {"discount_flag", "forecast_discount_energy"}
 
 
-def load_bcg_features(raw_dir: Path) -> pd.DataFrame:
-    """Clean and merge the two BCG files, then add BCG-only engineered features."""
+def load_bcg_base(raw_dir: Path) -> tuple[pd.DataFrame, int]:
+    """Clean and merge the two BCG files and add the features that need no fitted thresholds.
+
+    Returns the frame and the number of customers dropped for a missing churn label.
+    """
     try:
         client, _ = BCGClientSource(path=raw_dir / "client_data.csv").load()
         price, _ = BCGPriceSource(path=raw_dir / "price_data.csv").load()
@@ -74,6 +78,10 @@ def load_bcg_features(raw_dir: Path) -> pd.DataFrame:
         raise SystemExit(
             f"Missing BCG input: {exc.filename}. Place client_data.csv and price_data.csv in {raw_dir}."
         ) from exc
+
+    # clean_client_data casts churn to bool, which would turn a missing label into True
+    missing = client["churn"].isna()
+    client = client.loc[~missing].copy()
 
     df = clean_client_data(client).merge(aggregate_price_data(price), on="id", how="left")
 
@@ -84,9 +92,23 @@ def load_bcg_features(raw_dir: Path) -> pd.DataFrame:
     df = df.merge(diff.reset_index(), on="id", how="left")
 
     df = add_tenure_features(df, reference_date=REF_DATE)
-    df = add_consumption_features(df)
     df = add_price_sensitivity(df)
-    return add_margin_features(df)
+    return df.reset_index(drop=True), int(missing.sum())
+
+
+def add_threshold_features(df: pd.DataFrame, train_idx: np.ndarray) -> pd.DataFrame:
+    """Add consumption and margin features with quantile thresholds fitted on the training rows only."""
+    thresholds = FeatureThresholds.from_dataframe(df.iloc[train_idx])
+    df = add_consumption_features(df, thresholds=thresholds)
+    return add_margin_features(df, thresholds=thresholds)
+
+
+def split_indices(y: pd.Series) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """80/10/10 stratified train/validation/test row indices."""
+    idx = np.arange(len(y))
+    tr, tmp = train_test_split(idx, test_size=0.20, stratify=y, random_state=SEED)
+    va, te = train_test_split(tmp, test_size=0.50, stratify=y.iloc[tmp], random_state=SEED)
+    return tr, va, te
 
 
 def build_models() -> dict[str, Any]:
@@ -132,8 +154,10 @@ def build_models() -> dict[str, Any]:
 
 
 def main(out_path: Path) -> None:
-    df = load_bcg_features(ROOT / "data" / "raw")
+    df, n_missing_labels = load_bcg_base(ROOT / "data" / "raw")
     y = df["churn"].astype(int)
+    tr_idx, va_idx, te_idx = split_indices(y)
+    df = add_threshold_features(df, tr_idx)
     feat = df.drop(columns=[c for c in DROP_COLS if c in df.columns])
     cat_cols = [c for c in feat.columns if not (pd.api.types.is_numeric_dtype(feat[c]) or feat[c].dtype == bool)]
     num_cols = [c for c in feat.columns if c not in cat_cols]
@@ -142,8 +166,8 @@ def main(out_path: Path) -> None:
     X[cat_cols] = X[cat_cols].astype(str)
     price_cols = [c for c in num_cols if c.startswith(PRICE_PREFIXES) or c in PRICE_EXTRA]
 
-    X_tr, X_tmp, y_tr, y_tmp = train_test_split(X, y, test_size=0.20, stratify=y, random_state=SEED)
-    X_va, X_te, y_va, y_te = train_test_split(X_tmp, y_tmp, test_size=0.50, stratify=y_tmp, random_state=SEED)
+    X_tr, X_va, X_te = X.iloc[tr_idx], X.iloc[va_idx], X.iloc[te_idx]
+    y_tr, y_va, y_te = y.iloc[tr_idx], y.iloc[va_idx], y.iloc[te_idx]
 
     pre = ColumnTransformer(
         [
@@ -242,6 +266,8 @@ def main(out_path: Path) -> None:
             "commit": commit.stdout.strip() or "unknown",
             "data": "BCG PowerCo client_data.csv + price_data.csv (Forage job simulation)",
             "customers": int(len(df)),
+            "dropped_missing_churn_label": n_missing_labels,
+            "feature_thresholds": "fitted on the training split only",
             "features": int(len(X.columns)),
             "split": "80/10/10 stratified train/validation/test",
             "seed": SEED,
