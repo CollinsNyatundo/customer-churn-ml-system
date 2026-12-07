@@ -5,7 +5,7 @@
 
 .PHONY: help install install-dev lint format test test-cov benchmark \
         run-api run-dashboard run-pipeline run-drift docker-up docker-down \
-        dvc-pull dvc-push generate-demo clean
+        dvc-pull dvc-push generate-demo clean run-e2e evaluate-holdout
 
 PYTHON  := python
 PYTEST  := pytest
@@ -34,6 +34,7 @@ help:
 	@echo "  make dvc-pull       Pull latest data from DVC remote"
 	@echo "  make dvc-push       Push data to DVC remote"
 	@echo "  make generate-demo  Generate 2000 demo predictions CSV"
+	@echo "  make evaluate-holdout  BCG-only holdout evaluation -> reports/holdout_results.json"
 	@echo "  make clean          Remove caches, pyc files, coverage artefacts"
 	@echo ""
 
@@ -117,6 +118,9 @@ clean:
 
 run-e2e:
 	$(PYTHON) scripts/run_pipeline_e2e.py
+
+evaluate-holdout:
+	$(PYTHON) scripts/evaluate_bcg_holdout.py
 
 feast-apply:
 	python feature_store/apply.py

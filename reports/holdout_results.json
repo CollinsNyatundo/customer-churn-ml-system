@@ -1,0 +1,91 @@
+{
+  "run": {
+    "commit": "1d9fa3acdd2ddc9a75192da55a5ffe664e88b382",
+    "data": "BCG PowerCo client_data.csv + price_data.csv (Forage job simulation)",
+    "customers": 14606,
+    "dropped_missing_churn_label": 0,
+    "feature_thresholds": "fitted on the training split only",
+    "features": 64,
+    "split": "80/10/10 stratified train/validation/test",
+    "seed": 42,
+    "reference_date": "2016-01-01",
+    "python": "3.12.3",
+    "scikit_learn": "1.5.0",
+    "pandas": "2.2.2"
+  },
+  "validation": {
+    "LogisticRegression": {
+      "pr_auc": 0.1813,
+      "roc_auc": 0.6693
+    },
+    "RandomForest": {
+      "pr_auc": 0.3164,
+      "roc_auc": 0.719
+    },
+    "GradientBoosting": {
+      "pr_auc": 0.2787,
+      "roc_auc": 0.7089
+    },
+    "LightGBM": {
+      "pr_auc": 0.3321,
+      "roc_auc": 0.7181
+    },
+    "XGBoost": {
+      "pr_auc": 0.3076,
+      "roc_auc": 0.714
+    }
+  },
+  "test": {
+    "model": "LightGBM",
+    "threshold_from_validation": 0.2451,
+    "rows": 1461,
+    "churn_rate": 0.0972,
+    "roc_auc": 0.7006,
+    "pr_auc": 0.3763,
+    "precision": 0.5733,
+    "recall": 0.3028,
+    "f1": 0.3963,
+    "precision_top10pct": 0.3836,
+    "lift_top10pct": 3.95,
+    "share_of_churners_in_top10pct": 0.3944
+  },
+  "top_features_by_permutation_importance": {
+    "margin_net_pow_ele": 0.10913,
+    "margin_gross_pow_ele": 0.10632,
+    "months_to_renewal": 0.06673,
+    "pow_max": 0.05301,
+    "contract_completion_pct": 0.02542,
+    "origin_up": 0.02122,
+    "cons_last_month": 0.01987,
+    "cons_12m": 0.01907,
+    "cons_growth_rate": 0.01236,
+    "forecast_vs_actual": 0.01044,
+    "price_off_peak_var_mean": 0.00873,
+    "power_utilisation": 0.00784,
+    "cons_per_product": 0.00779,
+    "gas_share": 0.00699,
+    "price_off_peak_fix_mean": 0.00666
+  },
+  "price_sensitivity": {
+    "best_ranked_price_feature": "price_off_peak_var_mean",
+    "its_rank": 11,
+    "of_features": 64,
+    "n_price_features": 31,
+    "val_pr_auc": 0.3321,
+    "val_pr_auc_drop_when_all_price_features_shuffled": 0.0876,
+    "churn_rate_by_dec_vs_jan_off_peak_energy_price": {
+      "no_change": {
+        "churn_rate": 0.0,
+        "customers": 100
+      },
+      "price_fell": {
+        "churn_rate": 0.097,
+        "customers": 13870
+      },
+      "price_rose": {
+        "churn_rate": 0.1164,
+        "customers": 636
+      }
+    }
+  }
+}

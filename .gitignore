@@ -69,3 +69,6 @@ models/*.cb
 mlflow*.db
 mlruns/
 catboost_info/
+
+# Local MLflow tracking database
+mlflow.db
